@@ -1,7 +1,7 @@
 # main.py — 3x STS3215 on the URT-2 bus + 1x PWM micro servo (SG90/MG90 style)
 # Each motor runs its own independent motion pattern at the same time.
 from machine import Pin, PWM
-import time
+import time, sys, select
 from sts import STSBus
 
 # ---------- bus servos ----------
@@ -23,7 +23,7 @@ class MicroServo:
     def off(self):
         self.pwm.duty_u16(0)
 
-micro = MicroServo(18)
+micro = MicroServo(4)
 
 # ---------- helpers ----------
 def deg_to_pos(deg):
@@ -54,7 +54,6 @@ PATTERNS = {
     # Servo 3: stepped through four positions
     3: {"speed": 1200, "acc": 40, "steps": [(-60, 1000), (-20, 1000), (20, 1000), (60, 1000)]},
 }
-MICRO_STEPS = [(30, 700), (90, 700), (150, 700), (90, 700)]   # (angle 0-180, hold_ms)
 
 class Runner:
     """Steps one motor through its list of (angle, hold_ms) forever, without blocking."""
@@ -76,18 +75,54 @@ def bus_sender(sid):
     return lambda deg: bus.move(sid, deg_to_pos(deg), p["speed"], p["acc"])
 
 runners = [Runner(PATTERNS[sid]["steps"], bus_sender(sid)) for sid in IDS]
-runners.append(Runner(MICRO_STEPS, micro.angle))
+
+# ---------- keyboard control of the micro servo ----------
+# a / d = turn -/+ FINE_STEP degrees, s / w = turn -/+ COARSE_STEP degrees,
+# space = center. Keys are read from the serial console (stdin) without blocking.
+# NOTE: Thonny's shell only sends what you type after you press Enter, so type
+# e.g. "ddd" + Enter. In a raw terminal (mpremote / PuTTY) each key acts at once.
+FINE_STEP = 5
+COARSE_STEP = 20
+micro_deg = 90
+
+poller = select.poll()
+poller.register(sys.stdin, select.POLLIN)
+
+def handle_keys():
+    global micro_deg
+    changed = False
+    while poller.poll(0):
+        ch = sys.stdin.read(1)
+        if ch in ("a", "A"):
+            micro_deg -= FINE_STEP
+        elif ch in ("d", "D"):
+            micro_deg += FINE_STEP
+        elif ch in ("s", "S"):
+            micro_deg -= COARSE_STEP
+        elif ch in ("w", "W"):
+            micro_deg += COARSE_STEP
+        elif ch == " ":
+            micro_deg = 90
+        else:
+            continue
+        micro_deg = max(0, min(180, micro_deg))
+        changed = True
+    if changed:
+        micro.angle(micro_deg)
+        print("micro servo:", micro_deg)
 
 # ---------- program ----------
 check_servos()
 bus.sync_move(IDS, [2048, 2048, 2048])   # center all
-micro.angle(90)
+micro.angle(micro_deg)
+print("Micro servo keys: a/d = +/-{}, s/w = -/+{}, space = center".format(FINE_STEP, COARSE_STEP))
 time.sleep(1.5)
 
 last_report = time.ticks_ms()
 try:
     while True:
         now = time.ticks_ms()
+        handle_keys()
         for r in runners:
             r.update(now)
         if time.ticks_diff(now, last_report) >= 5000:
