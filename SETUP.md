@@ -1,4 +1,4 @@
-# Senior Design Robotics Teleoperation Setup Guide
+# Setup Guide: Dex3-1 Replica Teleoperation and Data Recording
 
 This guide covers setting up the host environment, VR headset streaming pipeline, microcontroller firmware, and data recording to teleoperate the Unitree Dex3-1 robotic hand replica using a PICO 4 Ultra VR headset, an ESP32, and a RealSense wrist camera.
 
@@ -163,7 +163,7 @@ maximum zero (steps) = 4095 - LIMIT_DEG * 4096 / 360
 
 ## 5. ESP32 Firmware Setup & Execution
 
-The ESP32 program is `gripper_main.py`. These files must be on the board: `gripper_main.py`, `sts.py` (the STS3215 bus-servo driver) and `zero.json`.
+The ESP32 program is `gripper_main.py`. In this repo it is [servos/main.py](servos/main.py), so save it onto the board under the name `gripper_main.py`. `laptop_script.py`, `sts.py`, `set_zero.py` and `spool_adjust.py` are also in [servos/](servos/). These files must be on the board: `gripper_main.py`, `sts.py` (the STS3215 bus-servo driver) and `zero.json`.
 
 1. In **Thonny**, set the interpreter to *MicroPython (ESP32)* (shown in the bottom-right corner).
 2. Edit the configuration at the top of `gripper_main.py`:

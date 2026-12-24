@@ -1,61 +1,52 @@
-# Servos
+# Servos and Laptop Script
 
-Setup notes for 3x Feetech STS3215 bus servos (via URT-2 adapter) plus one micro servo, driven by an ESP32.
+ESP32 MicroPython firmware and the laptop-side script for the hip-pack winch servos. Full system setup, controller mapping and data recording are in [../SETUP.md](../SETUP.md). This page covers the servo hardware and what each file is for.
+
+## Hardware
+
+- 3x Feetech STS3215 serial bus servos (30 kg·cm), IDs 1, 2, 3, one per finger winch, via a URT-2 adapter.
+- 1x micro servo (PWM) for the thumb swivel, on GPIO19.
+- ESP32 (Cytron Robo ESP32) running MicroPython.
 
 ## Wiring
 
-- **Servo power:** 12V supply into the URT-2 power terminals (not USB, not the ESP32). Budget ~2A per STS3215 under load; a 12V 5-6A supply is comfortable for three. Servos daisy-chain off the TTL-BUS connector.
-- **ESP32 <-> URT-2 UART header:**
-  - G -> GND
-  - ESP32 TX (GPIO17) -> URT TX
-  - ESP32 RX (GPIO16) -> URT RX
-  - Feetech quirk: MCU TX goes to adapter TX, RX to RX (not crossed). If the servos don't respond, swap the two wires (safe).
-- Set the URT-2 signal level to **3.3V** (ESP32 is not 5V-tolerant).
+- **Servo power:** 12 V supply into the URT-2 power terminals (not USB, not the ESP32). Budget about 2 A per STS3215 under load. A 12 V, 5–6 A supply is comfortable for three. Servos daisy-chain off the TTL-BUS connector.
+- **ESP32 to URT-2 UART header:**
+  - G → GND
+  - ESP32 TX (GPIO17) → URT TX
+  - ESP32 RX (GPIO16) → URT RX
+  - Feetech quirk: MCU TX goes to adapter TX and RX to RX (not crossed). If the servos don't respond, swap the two wires (safe).
+- Set the URT-2 signal level to **3.3 V**. The ESP32 is not 5 V tolerant.
 - **Unplug the URT-2 USB cable** while the ESP32 drives it, so the onboard USB chip doesn't fight the bus.
-- **Micro servo (SG90/MG90 style PWM):** signal -> GPIO18, powered from a separate 5V supply, with that supply's ground tied to ESP32 ground. Not on the bus.
+- **Micro servo:** signal → GPIO19, powered from a separate 5 V supply whose ground is tied to the ESP32 ground. It is not on the bus.
 
-## Step 1: Unique servo IDs
+## Files
 
-Every STS3215 ships as ID 1 at 1,000,000 baud. Each needs a unique ID before chaining (we use IDs 1, 2, 3). Either:
-- Use Feetech's FD software on a PC over the URT-2 USB, or
-- Use an ID-setting sketch: connect one servo at a time, set `NEW_ID`, upload.
+| File | Purpose |
+|---|---|
+| `sts.py` | Bus driver: ping, move, sync move, read position/load/temp, change ID. Goes on the ESP32. |
+| `set_id.py` | Assign unique IDs. Connect one servo at a time, set `OLD_ID` / `NEW_ID`, run from Thonny. Also scans the bus. |
+| `spool_adjust.py` | Spool or unspool each servo by hand-typed command to remove tendon slack. |
+| `set_zero.py` | Saves each servo's open position to `zero.json` on the ESP32. |
+| `main.py` | Teleop firmware: controller → MQTT → servos, publishes servo state. See the note below. |
+| `laptop_script.py` | Runs on the laptop. Reads the PICO controller, forwards it over MQTT, records episodes (video, depth, controls, servo state, latency). |
+| `servo_test_main.py`, `TEST_analog.py` | Bench demos: a motion-pattern test and an older analog-input version of `main.py`. |
 
-## Step 2: Main sketch
+**Note on `main.py`:** [../SETUP.md](../SETUP.md) calls the firmware `gripper_main.py`. Save `main.py` from this folder onto the board under that name, and keep the board's own `main.py` empty during development (`import gripper_main` for untethered use).
 
-Ping each servo, then sweep the three bus servos together with a sync write, along with the micro servo. STS3215 positions run 0-4095 over 360 degrees (2048 = center).
+## Bring-up order
 
-Libraries:
-- Feetech **SCServo / FTServo** (provides `SMS_STS`), from Library Manager or Feetech's GitHub
-- **ESP32Servo** for the micro servo
+1. Give every servo a unique ID with `set_id.py` (new STS3215s all ship as ID 1 at 1,000,000 baud).
+2. Tension the tendons with `spool_adjust.py`, then run `set_zero.py` with the fingers open.
+3. Run the firmware and the laptop script as described in [../SETUP.md](../SETUP.md).
 
-## MicroPython workflow (Thonny)
-
-Planned files (save onto the ESP32 via Thonny):
-- `sts.py` - servo bus driver (ping, move, sync move, read position/load/temp, change ID)
-- `set_id.py` - assigns unique IDs, one servo at a time; also scans the bus and prints IDs found
-- `main.py` - three bus servos + PWM micro servo; runs on boot
-
-Steps:
-1. Flash MicroPython: Tools -> Options -> Interpreter -> "MicroPython (ESP32)" -> "Install or update MicroPython".
-2. Save `sts.py` to the device (File -> Save as -> MicroPython device, same name).
-3. With one servo connected, run `set_id.py` (green Run; no need to save to device). Change `NEW_ID` and repeat for IDs 1, 2, 3.
-4. Chain all three servos, save `main.py` to the device under that exact name. Pressing Stop in Thonny turns servo torque off cleanly.
-
-Main calls:
-- `bus.move(id, position, speed, acc)` - move one servo
-- `bus.sync_move(ids, positions)` - move several together
-- `deg_to_pos(degrees)` - degrees to position, 0 deg = center
-- `micro.angle(0-180)` - micro servo
-
-The driver is untested on this hardware. If the ID scan finds nothing even after swapping TX/RX, raise `timeout_ms` to 50 in `STSBus(...)`.
+`LIMIT_DEG` must match between `main.py` and `set_zero.py`. See the travel-limit table in SETUP.md section 4.
 
 ## Troubleshooting ("NOT FOUND")
 
-1. Is the 12V supply on and connected to the URT-2?
+1. Is the 12 V supply on and connected to the URT-2?
 2. Are TX and RX swapped?
 3. Does each servo have its unique ID?
 4. Is the URT-2 USB cable unplugged?
 
-## Open question
-
-Is the micro servo a standard PWM one (SG90) or a Feetech serial micro (SCS0009)? A serial SCS servo uses a different protocol and shouldn't share the bus with STS servos.
+If the ID scan finds nothing even after swapping TX/RX, raise `timeout_ms` to 50 in `STSBus(...)`.
