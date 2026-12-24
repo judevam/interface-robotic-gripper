@@ -1,5 +1,7 @@
 # Interface for Training a Robotic Gripper
 
+<img width="932" height="720" alt="Untitled Project_Camera_SOLIDWORKS Viewport" src="https://github.com/user-attachments/assets/bc0e58ba-8c1c-4d21-afe6-3ca010295e9e" />
+
 > ## 🎥 Watch the Project Video
 > ### **[▶ See the full demo on YouTube](https://www.youtube.com/watch?v=jvnukD1Wy6g)**
 >
