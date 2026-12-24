@@ -1,90 +1,53 @@
-# Design Notes: Motorized Tendon-Drive Hand Interface
+# Design Notes
 
-Summary of the brainstorming conversation on the next prototype of the robotic interface for training a robotic gripper (UMI / DexUMI / YUBI style).
+Condensed design record for the Dex3-1 demonstration interface. Section numbers refer to the [final report](FINAL%20REPORT%20-%20Senior%20Design%20Interface%20for%20Robotic%20Gripper.pdf), which has the full analysis.
 
-## Project Context
+## Goal
 
-- Group is building a handheld robotic interface for data collection and imitation learning.
-- The previous prototype was a fully mechanical tendon-drive 3-finger hand representing the Unitree Dex3-1. The human hand actuated a 3D-printed replica through a gauntlet that sticks out further than the human hand.
-- **Next prototype goals:**
-  - Drive each finger with a motor (considering Feetech 30 kg·cm serial bus servos) and put a servo beneath the thumb for base rotation.
-  - More intuitive, stronger interface that also gives servo data (position, load, current).
-  - Add camera mounting.
-- **Later, if time allows:** use the Pico VR controller to control motor actuation and use the IMU inside the Pico.
+A UMI-style wearable interface for the Unitree Dex3-1 (three fingers, four DoF, on the G1 humanoid) so MERL can collect Dex3-1 demonstrations without the robot. No existing system covers a three-fingered hand (report 2.3).
 
-## Target Robot: Unitree Dex3-1
+## Final Design (Prototype #2)
 
-- 3 fingers, 7 DoF: thumb 3, index 2, middle 2.
-- Force-controlled, with a tactile edition (33 pressure sensors).
-- Controlled over Unitree's own interface, not hobby PWM.
+- **Forearm assembly:** 3D-printed Dex3-1 replica on a 10 mm aluminum T-slot frame, a handheld PICO 4 controller under the frame, and a RealSense D405 wrist camera (the same camera the G1 uses).
+- **Hip pack:** three Feetech 30 kg·cm serial bus winch servos, the servo driver board, an ESP32 and a 12 V battery.
+- **Tendons:** braided fishing line (SpiderWire Stealth, 50 lb) on 10 mm spools, routed through PTFE Bowden tubes to 20 mm finger pulleys. A small palm servo swivels the thumb base.
+- **Controls:** two triggers close the two fingers. The thumbstick's up-down axis bends the thumb and its left-right axis swivels it.
+- **Data path:** PICO controller → XRoboToolkit → laptop → MQTT → ESP32 → servos. The host logs controller input and 6-DoF pose at 60 Hz and writes one combined row per camera frame at 30 Hz. See [docs/signal_path_block_diagram.png](docs/signal_path_block_diagram.png).
 
-## Update (Nov 2026)
+## Key Decisions
 
-XRoboToolkit can supply the PICO data to the PC, replacing the custom Unity sender. Current path: PICO -> XRoboToolkit -> PC -> ESP32 -> Feetech servos. The Unity app and UDP tools were removed from the repo.
+| Decision | Chosen | Why |
+|---|---|---|
+| Motion transmission (Prototype #1) | Forearm gauntlet with finger-loop cables | No joint alignment, light, quick to build. Needed high finger effort, had no sensors, and the shell was not accurate enough. |
+| Actuation (Prototype #2) | Hip-mounted motors + handheld controller (score 4.45 vs 3.10 for the others) | Removes grip effort and motor mass from the wrist. Costs reliability (more parts). |
+| Tendon | Braided fishing line | 1/32 in steel rope was too stiff to wrap the 10 mm spool. Braid bends easily but stretches. |
+| Motor | Feetech 30 kg·cm (2.94 N·m) | Worst-case torque is 2.03 N·m, which a 20 kg·cm servo (1.96 N·m) cannot meet. |
 
-## Notes on the Google AI Conversation
+## Key Numbers
 
-The earlier chat proposed PICO controller to Unity to UDP over Wi-Fi to ESP32 to PWM servos. Caveats:
+- Design load 35 N at the fingertip gives 122.5 N tendon tension (tip radius 70 mm, pulley radius 20 mm).
+- Capstan loss (μ = 0.08) gives a worst-case motor torque of 2.03 N·m at 360° of total bend.
+- Wrist torque is 1.00 N·m (limit 1.2). The motors are at the hip because three servos at the wrist would add 0.57 N·m.
 
-- It blurred the Dex3-1 (the target robot) with the replica hand (the human-side interface).
-- It assumed hobby PWM servos. The plan now uses Feetech serial bus servos, so the ESP32 PWM code does not apply directly.
-- A Pico controller only gives trigger, grip and joystick (few analog inputs) versus 7 DoF. Hand tracking gives richer per-finger data.
-- Useful ideas to keep: UDP for low latency, normalized 0 to 1 finger commands, logging with timestamps.
+## Test Results (report 2.7)
 
-## Control Concept
+| Requirement | Target | Result |
+|---|---|---|
+| Trigger force | ≤ 3.5 N | < 1 N |
+| Onboarding | ≤ 5 min | 1–2 min (20–30 first-time users) |
+| Reliability | n/a | 2+ hours, no failures |
+| Unit cost | ≤ $300 | ≈ $259 |
+| Mass | 0.65 kg | 0.804 kg (controller is 0.164 kg) |
+| Fingertip force | ≥ 25 N | ≈ 4–5 N (index + thumb still held a 1 kg bottle) |
+| Finger position error | ≤ 6° | ≈ 21° at 2.9 N |
+| Latency | ≤ 50 ms | ≈ 210–250 ms |
 
-- Human holds a switch or control per finger. The motor pulls the tendon to curl the finger.
-- Springs provide joint return.
-- Thumb has an extra control for base rotation.
-- Each finger has its own motor.
+Not tested: data stream rate, repeatability, range of motion, IPX4 splash protection.
 
-### Recommendation: decouple input from actuation
+## Next Steps (priority order)
 
-Firmware takes one normalized target (0 to 1) per finger plus a thumb base target. Any input source fills those values. The servo layer handles position control, ramp/velocity limits and current/load limits. Log command, measured position and load.
-
-### Input options (simple to intuitive)
-
-1. **On/off switches.** Simple. Add ramping (held switch ramps closed, release ramps open) for pseudo-proportional control.
-2. **Analog triggers/sliders** (Hall-effect or potentiometer). True proportional but ergonomically hard with 4 to 5 controls in one hand.
-3. **Grasp synergies.** One trigger closes all fingers along a preset curve with per-finger offsets. Thumb base stays separate.
-4. **Leader-follower.** Sense the human's finger curl (Hall/potentiometer on the gauntlet or tendon travel) and have servos follow and amplify. Most intuitive, needs more mechanical design, gives human-hand signal as data.
-5. **Pico controller (later).** Trigger to index, grip to middle, joystick to thumb. Ties up the second hand for a handheld device. IMU gives pose.
-
-**Suggested path:** build option 1 with ramping now on the abstraction above, prototype option 3 or 4 next, add Pico later as another input source.
-
-### Spring-return notes
-
-- Servo only needs to pull. The spring opens the finger when the servo releases.
-- Servo must be able to let the tendon go fully slack.
-- Servo load rises as the finger closes, giving a rough force signal.
-
-## Servo Selection: Feetech 30 kg·cm Serial Bus (12 V) + Driver Board
-
-*Figures from memory for the common STS3215-type. Verify against the listing.*
-
-- **Quantity:** pack of 2 is not enough. Need 4 (3 fingers plus thumb base), ideally 5 for a spare. One driver board is enough, since servos daisy-chain with unique IDs on a single bus.
-- **Strength:** about 2.9 N·m. Tendon force equals torque divided by spool radius, so about 290 N at a 10 mm spool. Large margin versus the few to tens of newtons needed. The limit is tendon line strength, printed parts and springs, so add firmware current/torque limits.
-- **Travel:** 360° (4096 counts). Size the spool (roughly 8 to 12 mm radius) for full finger curl.
-- **Speed:** about 0.2 s per 60° at 12 V, which is sufficient.
-- **Power:** 12 V supply. Stall current is a few amps per servo (up to about 10 A for four at once, though real use is far lower). For a battery, check the rated voltage range before using 3S LiPo.
-- **Size and weight:** about 55 g each (roughly 45 × 25 × 35 mm). About 220 g for four. Check gauntlet fit and balance.
-- **Data:** serial bus servos report position, load, current, temperature, which matches the data-collection goal.
-
-## Open Questions
-
-- Exact Feetech model and whether it is the serial bus type.
-- Total servo count and whether one spool drives both joints of each finger.
-- What reads inputs and drives servos (ESP32, Raspberry Pi, laptop) and whether it is wired or wireless.
-- Power setup: tethered or battery on the gauntlet.
-- Which fingers of the human hand are free to operate controls; is the hand inside the gauntlet or holding it?
-- What the human feels versus sees of finger motion.
-- What gets logged and at what rate; training targets (servo commands versus human pose) and the mapping to Dex3-1 joint angles.
-- Cameras (GoPro, wrist RGB, depth), timestamp sync with servo data, and pose tracking (SLAM, tracker, IMU).
-- Deliverables, deadline, and team software background.
-
-## Possible Next Steps
-
-- Spool size and tendon travel calculation.
-- Firmware layout for 4 servos on one serial bus with the normalized-target abstraction.
-- Logging pipeline with timestamps.
-- Test that servo rest position leaves the tendon slack so springs open the fingers.
+1. **Less tendon stretch:** try 7×19 stainless rope or a heavier low-stretch braid, and add joint-angle sensors (magnetic encoders) so the data records real finger pose.
+2. **Lower latency:** send controller input to the ESP32 directly (wired or Bluetooth), skipping headset, laptop and Wi-Fi. Cut the servo-state interval from 50 ms to 33 ms or less.
+3. **Reliability:** add strain relief and locking connectors, monitor battery voltage and servo temperature, and make the fingers fail safe if the wireless link drops.
+4. **Serviceable, sealed hand:** replaceable finger links, a gasketed palm housing for IPX4.
+5. **Force feedback and inputs:** per-trigger resistance from motor current, and support for any controller with two analog triggers and a thumbstick (also lighter).

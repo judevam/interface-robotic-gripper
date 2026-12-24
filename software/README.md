@@ -1,17 +1,19 @@
-# PC-side servo software
+# PC-side servo tools (bench and legacy)
 
-Current pipeline: PICO controller -> XRoboToolkit -> PC -> ESP32 -> Feetech STS3215 servos. The ESP32 side is in [../servos/](../servos/).
+The working teleop pipeline is **PICO controller → XRoboToolkit → laptop → MQTT → ESP32 → servos**. Its code is in [../servos/](../servos/) (`laptop_script.py` and the ESP32 firmware) and its setup is in [../SETUP.md](../SETUP.md).
 
-**Status:** The old Unity/UDP sender and its tools were removed, since XRoboToolkit now supplies the PICO data. Nothing here has been run against real hardware. Register addresses in `feetech_bus.py` come from the STS3215 memory table and should be verified on first power-up.
+This folder holds Python tools that talk to the Feetech servos **directly over a USB adapter** from a PC, without the ESP32. They are useful for bench bring-up.
 
-**Legacy, to be reworked:** `teleop_receiver.py` still receives the old UDP packet (`"seq,t_ms,idx,mid,thumb,base"`, values 0..1) and drives servos over a USB Feetech board. It needs to be replaced with a XRoboToolkit client that forwards finger targets to the ESP32. Its helpers (`clamp01`, `to_position`, `rate_limit`, logging, safety timeout) are worth reusing.
+**Status:** `feetech_bus.py` and `bench_test.py` are bring-up tools. Register addresses in `feetech_bus.py` come from the STS3215 memory table and should be verified on first power-up.
+
+**Legacy:** `teleop_receiver.py` receives the old Unity UDP packet (`"seq,t_ms,idx,mid,thumb,base"`, values 0..1). That Unity sender was removed, and the final system does not use this path. It is kept for reference, and its helpers (`clamp01`, `to_position`, `rate_limit`, logging, safety timeout) can be reused.
 
 ## Contents
-- `feetech_bus.py` - Feetech serial protocol over a USB adapter (PC-side)
-- `bench_test.py` - scan / set-id / read / sweep for bringing up servos over USB
-- `teleop_receiver.py` - legacy UDP receiver (see above)
-- `config.json` - servo IDs, limits, open/closed positions (placeholders, calibrate before attaching tendons)
-- `tests/` - offline unit tests
+- `feetech_bus.py`: Feetech serial protocol over a USB adapter (PC-side)
+- `bench_test.py`: scan / set-id / read / sweep for bringing up servos over USB
+- `teleop_receiver.py`: legacy UDP receiver (see above)
+- `config.json`: servo IDs, limits, open/closed positions for the legacy tools (placeholders, calibrate before attaching tendons)
+- `tests/`: offline unit tests
 
 ## Setup
 ```
@@ -20,11 +22,11 @@ python -m unittest discover -s tests -v
 ```
 
 ## Bench bring-up over USB (no tendons, one servo at a time)
-1. `python bench_test.py scan` - lists responding IDs. New servos default to ID 1.
-2. `python bench_test.py set-id 1 2` - give each servo a unique ID.
-3. `python bench_test.py read 1` - live position/load/current/temp.
-4. `python bench_test.py sweep 1 --lo 1900 --hi 2200` - small slow sweep at the low torque limit.
-5. Calibrate `open_pos` / `closed_pos` per finger into `config.json`; raise `torque_limit` gradually.
+1. `python bench_test.py scan`: lists responding IDs. New servos default to ID 1.
+2. `python bench_test.py set-id 1 2`: give each servo a unique ID.
+3. `python bench_test.py read 1`: live position/load/current/temp.
+4. `python bench_test.py sweep 1 --lo 1900 --hi 2200`: small slow sweep at the low torque limit.
+5. Calibrate `open_pos` / `closed_pos` per finger into `config.json`. Raise `torque_limit` gradually.
 
-## Safety (carry over to the new pipeline)
-Torque is off after 0.2 s without data and on exit, per-servo over-temperature cutoff, capped slew rate, low hardware torque limit at start.
+## Safety
+Torque is off after 0.2 s without data and on exit, with a per-servo over-temperature cutoff, a capped slew rate and a low hardware torque limit at start. The final firmware has its own failsafe: the servos return to zero after about 0.8 s without fresh messages (see SETUP.md section 5).
